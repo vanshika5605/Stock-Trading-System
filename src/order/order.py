@@ -237,11 +237,12 @@ class OrderDiskLoader:
     def __init__(self, logs_file):
         self.logs_file = logs_file
         self._load_transaction_id_from_disk()
+        self._load_order_logs_from_disk()
 
     # Method to load the last transaction ID from disk
     def _load_transaction_id_from_disk(self):
         try:
-            with open(self.logs_file, 'a+') as file:
+            with open(self.logs_file, 'r') as file:
                 reader = csv.reader(file)
                 for row in reader:
                     if row is not None:
@@ -255,15 +256,19 @@ class OrderDiskLoader:
     # Method to load order logs from disk
     def _load_order_logs_from_disk(self):
         try:
-            with open(self.logs_file, 'a+') as file:
+            with open(self.logs_file, 'r') as file:
                 reader = csv.reader(file)
                 for row in reader:
-                    data = {
-                        "name": str(row[1]),
-                        "orderType": str(row[2]),
-                        "quantity": int(row[3])
+                    transaction_id = row[0]
+                    name = row[1]
+                    order_type = row[2]
+                    quantity = int(row[3])
+
+                    params.order_logs[transaction_id] = {
+                        "name": name,
+                        "orderType": order_type,
+                        "quantity": quantity
                     }
-                    params.order_logs[row[0]] = data
             print(f"Order logs loaded from disk: {params.order_logs}")
         except FileNotFoundError:
             # If file not found, initialize empty catalog
@@ -282,8 +287,6 @@ class OrderDiskLoader:
                         order_data["orderType"],
                         order_data["quantity"]
                     ])
-                #reset new_order_logs after saving to disk    
-                params.order_logs = []
         except Exception as e:
             # Handle exceptions when saving to disk
             print(f"Unable to save data to disk with error: {e}")
