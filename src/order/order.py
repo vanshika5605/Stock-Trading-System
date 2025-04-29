@@ -7,8 +7,11 @@ from urllib.parse import urlparse, parse_qs
 import http.client
 import signal
 from socketserver import ThreadingMixIn
-import os
+import os, sys
 import argparse
+base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(base_dir)
+from helper_functions import get_replica
 
 # Class to hold shared attributes
 class Memory_attributes:
@@ -121,7 +124,6 @@ class OrderService(BaseHTTPRequestHandler):
                 replicas.remove(params.leader)
         print(f"Replicas to send order_logs - {replicas}")
         for id in replicas:
-            
             print(f"Sending order to replica-{id}")
             order_ip, order_port = get_replica(str(id))
             order_conn = http.client.HTTPConnection(order_ip,order_port)
@@ -169,25 +171,27 @@ class OrderService(BaseHTTPRequestHandler):
                     params.order_logs[str(new_transaction_id)] = { "name": stock_name, "quantity": quantity, "orderType": order_type}
                     print(f"printing order_logs after insertion - {params.order_logs}")
                     send_response = { "transaction_id": str(new_transaction_id),
-                                                "name": stock_name, "quantity": quantity}
-                    sync_response = self.post_order_sync(send_response)
+                                                "name": stock_name, "quantity": quantity, "orderType": order_type}
+                sync_response = self.post_order_sync(send_response)
+                print("completed")
             else:
                 response = {"message": "error"}
 
         except Exception as e:
             print(f"Error encountered : {e}")   
+            response = {"message": "error"}
                       
         # Send the HTTP response
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(response).encode('utf-8'))
 
-    # POST request handler
+    # POST request handler  
     def do_POST(self):
         # Read the incoming POST data
         parsed_path = urlparse(self.path)
         if parsed_path.path.split('/')[1]=="orders":
-            self.post_orders_api()
+            self.post_order_api()
         elif parsed_path.path.split('/')[1]=="sync":
             self.post_sync_api()
         else:
@@ -271,8 +275,13 @@ class OrderDiskLoader:
         try:
             with open(self.logs_file, 'a', newline='') as file:
                 writer = csv.writer(file)
-                for log in params.order_logs:
-                    writer.writerow([log[0], log[1], log[2], log[3]])
+                for transaction_id, order_data in params.order_logs.items():
+                    writer.writerow([
+                        transaction_id,
+                        order_data["name"],
+                        order_data["orderType"],
+                        order_data["quantity"]
+                    ])
                 #reset new_order_logs after saving to disk    
                 params.order_logs = []
         except Exception as e:

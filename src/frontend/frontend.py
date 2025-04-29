@@ -91,12 +91,16 @@ def forward_request(request_type, stock=None, transaction_id = None, request_bod
         print("Make a GET request to catalog service")
         catalog_conn.request("GET", f"/{stock}")
         response = catalog_conn.getresponse()
+        response_data = response.read().decode()
+        catalog_conn.close()
         
     elif request_type == "GET" and transaction_id is not None:
         # Make a GET request to order service 
         print("Make a GET request to order service")
         order_conn.request("GET", f"/{transaction_id}")
         response = order_conn.getresponse()
+        response_data = response.read().decode()
+        order_conn.close()
         
     else:
         # Make a POST request to order service
@@ -106,8 +110,9 @@ def forward_request(request_type, stock=None, transaction_id = None, request_bod
         print("placed")
         response = order_conn.getresponse()
         print(response)
+        response_data = response.read().decode()
+        order_conn.close()
 
-    response_data = response.read().decode()
     return json.loads(response_data)
 
 class StockRequestHandler(BaseHTTPRequestHandler):
@@ -138,7 +143,7 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         if cache_response!= -1:
             print(f"product present in cache")
             response = {
-                "data": {stock: cache_response}
+                "data": cache_response
             }
         else:   
             response = forward_request(request_type="GET", stock=stock)
@@ -220,6 +225,7 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         print(f"Processing request in thread: {threading.current_thread().name}")
         parsed_path = urlparse(self.path)
         if parsed_path.path.split('/')[1] == "order":
+            print("entered")
             self.post_order_api()
         else:
             self.post_cache_api()

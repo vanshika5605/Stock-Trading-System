@@ -6,7 +6,7 @@ import argparse
 
 # Constants
 ORDER_THRESHOLD = 0.5
-NUM_QUERIES = 7
+NUM_QUERIES = 2
 BENCHMARK_QUERIES = 10
 STOCK_ITEMS = ["GameStart", "Python", "RottenFishCo", "RottenFishCo1", "BoarCo", "MenhirCo", "Boar"]
 ORDER_TYPE = ["sell", "buy"]
@@ -41,19 +41,12 @@ def process_stock_requests(connection):
         stock_name = random.choice(STOCK_ITEMS)
         response = fetch_stock_data(connection, stock_name)
         print(response)
-        
-        #error = response.get("error", {})
-        if response.get("error") == None:
-            stock_response = response.get("data", {})
-            if stock_response:
-                stock_company = next(iter(stock_response.keys()))
-                available_quantity = stock_response.get(stock_company, {}).get('quantity')
-                print(available_quantity)
-            else:
-                print('No data found.')
-            print("HELLOOOOOOOOOO")
-            if available_quantity > 0: #and random.random() >= ORDER_THRESHOLD:
-                print("-----Placing Order-------")
+
+        error = response.get("error", {})
+        if error.get("code") != 404:
+            available_quantity = response.get("data", {}).get("quantity", 0)
+            print(available_quantity)
+            if available_quantity > 0 and random.random() >= ORDER_THRESHOLD:
                 place_order(connection, stock_name)
 
 def benchmark_request(connection, request_type):
