@@ -7,3 +7,10 @@ def get_replica(id):
     parser.read(file_path)
     #return a tuple of host and port
     return (parser["ORDER_REPLICA_HOSTS"][str(id)], int(parser["ORDER_REPLICA_PORTS"][str(id)]))
+
+def get_frontend_host_port():
+    parser = configparser.RawConfigParser()
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    file_path = os.path.join(base_dir, 'config.properties')
+    parser.read(file_path)
+    return (parser["FRONTEND"]["host"], int(parser["FRONTEND"]["port"]))

@@ -11,7 +11,7 @@ import os, sys
 import argparse
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(base_dir)
-from helper_functions import get_replica
+from helper_functions import get_replica, get_frontend_host_port
 
 # Class to hold shared attributes
 class Memory_attributes:
@@ -92,11 +92,51 @@ class OrderService(BaseHTTPRequestHandler):
         response_data = {"message": "service is up!"}
         self.wfile.write(json.dumps(response_data).encode('utf-8'))
 
+    def get_last_transaction_id(self):
+        # API exposed to get the last order ID
+        self.send_response(200)
+        self.send_header('Content-type', 'application/json')
+        self.end_headers()
+        response_data = {"last_transaction_id": params.last_transaction_id}
+        self.wfile.write(json.dumps(response_data).encode('utf-8'))
+
+    def sync_from_orderno_api(self):
+        content_length = int(self.headers['Content-Length'])
+        post_data = self.rfile.read(content_length)
+        json_data = json.loads(post_data.decode('utf-8'))
+        last_transaction_id = json_data.get("last_transaction_id")
+        print(f"Syncing order_logs from order replica with last_transaction_id - {last_transaction_id}")
+        response = {}
+        #first sync from csv file for orders placed after last_transaction_id
+        #then sync from order_logs for orders placed after last_transaction_id
+        with open(params.order_logs_file, 'r') as file:
+            print("Reading order_logs from disk")
+            reader = csv.reader(file)
+            for row in reader:
+                print(row)
+                if row is not None and int(row[0]) > last_transaction_id:
+                    response[row[0]] = { "name": row[1], "quantity": row[2]}
+        with self.lock:
+            for key in params.order_logs.keys():
+                if int(key) > int(last_transaction_id):
+                    response[key] = params.order_logs[key]
+        print(f"Sending order_logs to replica - {response}")
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(response).encode('utf-8'))
+
     # Method to handle all GET APIs   
     def do_GET(self):
         parsed_path = urlparse(self.path)
         if parsed_path.path.split('/')[1]=="status":
             self.get_status_api()
+
+        elif parsed_path.path.split('/')[1]=="last":
+            self.get_last_transaction_id()
+           
+        elif parsed_path.path.split('/')[1]=="syncfrom":
+            #order_number = parsed_path.path.split('/')[-1]
+            self.sync_from_orderno_api()
         else:
             transaction_id = parsed_path.path.split('/')[-1]
             print(f"information needed for order number = {transaction_id}")
@@ -278,7 +318,7 @@ class OrderDiskLoader:
     def _save_changes_to_disk(self):
         print("Saving data to disk")
         try:
-            with open(self.logs_file, 'a', newline='') as file:
+            with open(self.logs_file, 'w', newline='') as file:
                 writer = csv.writer(file)
                 for transaction_id, order_data in params.order_logs.items():
                     writer.writerow([
@@ -291,9 +331,66 @@ class OrderDiskLoader:
             # Handle exceptions when saving to disk
             print(f"Unable to save data to disk with error: {e}")
 
+def check_and_sync():
+    front_host, front_port = get_frontend_host_port()
+    try:
+    # Establish connection with the front end
+        conn = http.client.HTTPConnection(front_host, front_port)
+        conn.request("GET", "/leader")
+        response = conn.getresponse()
+        response = response.read().decode()
+        response = json.loads(response)
+        leader = response.get("data")["leader"]
+    except Exception as e:
+        print(f"Frontend is not up yet - {e}")
+        return
+    
+    if leader == 0:
+        print("No leader elected yet, no sync required")
+        return
+    
+    elif leader == params.self_id:
+        #this will happen when this is the only replica alive, and it has crashed and restarted
+        print("Leader is self, no sync required")
+        return
+    else:
+        #leader is some other replica, sync may be required
+        try:
+            print(f"Checking if sync is required with leader - {leader}")
+            # Establish connection with the leader
+            leader_ip, leader_port = get_replica(str(leader))
+            print(f"Leader is replica-{leader} with ip - {leader_ip} and port - {leader_port}")
+            conn = http.client.HTTPConnection(leader_ip, leader_port)
+            conn.request("GET", "/last", headers={"Content-type": "application/json"})
+            response = conn.getresponse()
+            response = response.read().decode()
+            response = json.loads(response)
+            leader_last_transaction_id = response.get("last_transaction_id")
+            print(f"Leader's last transaction id - {leader_last_transaction_id}")
+            if leader_last_transaction_id > params.last_transaction_id:
+                #sync required
+                print("Syncing order_logs from leader")
+                conn.request("GET", "/syncfrom", headers={"Content-type": "application/json"}, body=json.dumps({"last_transaction_id":params.last_transaction_id}))
+                response = conn.getresponse()
+                response = response.read().decode()
+                response = json.loads(response)
+                print(f"Orders to be synced:{response}")
+                with params.lock:
+                    for key in response.keys():
+                        params.order_logs[key] = response[key]
+                    params.last_transaction_id = int(key)
+                print(f"Order_logs after syncing:{params.order_logs}")
+            else:
+                print("No sync required")
+        except Exception as e:
+            print(f"Error while syncing with leader: {e}")
+            return
+        
 # Method to run the server
 def run_server(port, ORDER_LOGS):
     Loaded_Disk = OrderDiskLoader(ORDER_LOGS)
+    #check if sync is required
+    check_and_sync()
     server_address = ('', port)
     httpd = ThreadPoolHTTPServer(Loaded_Disk, server_address, RequestHandlerClass=lambda *args, **kwargs: OrderService(*args, **kwargs))
     print('Order service running on port', port)
