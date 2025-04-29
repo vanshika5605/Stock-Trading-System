@@ -6,7 +6,7 @@ import argparse
 
 # Constants
 ORDER_THRESHOLD = 0.5
-NUM_QUERIES = 3
+NUM_QUERIES = 7
 BENCHMARK_QUERIES = 10
 STOCK_ITEMS = ["GameStart", "Python", "RottenFishCo", "RottenFishCo1", "BoarCo", "MenhirCo", "Boar"]
 ORDER_TYPE = ["sell", "buy"]
@@ -23,10 +23,12 @@ def fetch_stock_data(connection, stock_name):
 
 def place_order(connection, stock_name):
     """Place an order via a POST request if conditions are met."""
+    print("---Inside place order------")
     order_type = random.choice(ORDER_TYPE)
     order_data = json.dumps({"name": stock_name, "quantity": 2, "type": order_type})
     try:
         connection.request("POST", "/order", order_data, headers={"Content-type": "application/json"})
+        print("----After Response------")
         response = connection.getresponse()
         print(response.read().decode())
     except Exception as error:
@@ -40,10 +42,18 @@ def process_stock_requests(connection):
         response = fetch_stock_data(connection, stock_name)
         print(response)
         
-        error = response.get("error", {})
-        if error.get("code") != 404:
-            available_quantity = response.get("data", {}).get("quantity", 0)
-            if available_quantity > 0 and random.random() >= ORDER_THRESHOLD:
+        #error = response.get("error", {})
+        if response.get("error") == None:
+            stock_response = response.get("data", {})
+            if stock_response:
+                stock_company = next(iter(stock_response.keys()))
+                available_quantity = stock_response.get(stock_company, {}).get('quantity')
+                print(available_quantity)
+            else:
+                print('No data found.')
+            print("HELLOOOOOOOOOO")
+            if available_quantity > 0: #and random.random() >= ORDER_THRESHOLD:
+                print("-----Placing Order-------")
                 place_order(connection, stock_name)
 
 def benchmark_request(connection, request_type):

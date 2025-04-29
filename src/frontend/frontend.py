@@ -3,31 +3,111 @@ from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 import threading, json, time
 import http.client
-import os
+import os, sys
 from socketserver import ThreadingMixIn
 from LRUCache import LRUCache_Class
+base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(base_dir)
+from helper_functions import get_replica
 
 LRUCache = LRUCache_Class(10)
+global leader_id 
+leader_lock = threading.Lock()
 
-def forward_request(request_type, stock=None, request_body=None):
+def notify_replicas(leader_id):
+    """
+    Method to notify all order replicas about the leader
+    """
+    replicas = [1,2,3]
+    json_data = {
+                    "leader": leader_id
+                }
+    json_data_str = json.dumps(json_data)
+    print(f"This is replicas list:{replicas}")
+    for id in replicas:
+        try:
+            print(f"Notifying id - {id}")
+            replica_ip, replica_port = get_replica(str(id))
+            replica_conn = http.client.HTTPConnection(replica_ip, replica_port)    
+            replica_conn.request("POST", "/leader", json_data_str, headers={"Content-type": "application/json"})
+            response = replica_conn.getresponse()
+            response = response.read().decode()
+            response = json.loads(response)
+            print(f"Notification successful for {id}")
+        except Exception as e:
+            print(f"Notification failed for {id} with error: {e}")
+
+def elect_leader():
+    """
+    Choose leader as the replica with the highest port number
+    """
+    id = 3
+    while True:
+        order_ip, order_port = get_replica(id)
+        print(f"Trying replica {id} at order_port - {order_port}")
+        try: 
+            order_conn = http.client.HTTPConnection(order_ip, order_port)
+            order_conn.request("GET", "/status")
+            response = order_conn.getresponse().status
+            print(response)
+            if response == 200:
+                print(f"Connection successful with order_replica id: {id}, hence leader elected!")
+                with leader_lock:
+                    global leader_id
+                    leader_id = id
+                # inform other order replicas about the leader
+                notify_replicas(leader_id)
+                break
+        except Exception as e:
+            print(f"Got an exception while connecting with order_replica id: {id} with error: {e}")
+            id -= 1
+            if id == 0:
+                id = 3
+
+def forward_request(request_type, stock=None, transaction_id = None, request_body=None):
     """
     Sends requests to the appropriate backend services (Catalog or Order Service).
     """
     catalog_ip = os.environ.get("CATALOG_IP", "localhost")
-    order_ip = os.environ.get("ORDER_IP", "localhost")
-    
-    if request_type == "GET":
-        conn = http.client.HTTPConnection(catalog_ip, 34000)
-        conn.request("GET", f"/stocks/{stock}")
+    catalog_conn = http.client.HTTPConnection(catalog_ip, 34000)
+
+    leader_ip, leader_port = get_replica(leader_id)
+    print(f"Leader replica ip - {leader_ip} and port - {leader_port}, and leader_id - {leader_id}")
+    try:
+        order_conn = http.client.HTTPConnection(leader_ip, leader_port)
+        order_conn.request("GET", "/status")
+        response = order_conn.getresponse().status
+        print("connection established")
+    except Exception as e:
+        print(f"Could not establish connection with leader_replica with error: {e}")
+        print(f"Electing new leader")
+        elect_leader()
+        leader_ip, leader_port = get_replica(leader_id)
+        order_conn = http.client.HTTPConnection(leader_ip, leader_port)
+
+    print("Backend connection successfully established")
+    if request_type == "GET" and stock is not None:
+        # Make a GET request to catalog service
+        print("Make a GET request to catalog service")
+        catalog_conn.request("GET", f"/{stock}")
+        response = catalog_conn.getresponse()
+        
+    elif request_type == "GET" and transaction_id is not None:
+        # Make a GET request to order service 
+        print("Make a GET request to order service")
+        order_conn.request("GET", f"/{transaction_id}")
+        response = order_conn.getresponse()
+        
     else:
-        conn = http.client.HTTPConnection(order_ip, 34001)
+        # Make a POST request to order service
+        print("Make a POST request to order service")
         json_data_str = json.dumps(request_body)
-        conn.request("POST", "/orders", json_data_str, headers={"Content-type": "application/json"})
-    
-    response = conn.getresponse()
+        order_conn.request("POST", f"/orders", json_data_str, headers={"Content-type": "application/json"})
+        print("placed")
+        response = order_conn.getresponse()
+        print(response)
+
     response_data = response.read().decode()
-    conn.close()
-    
     return json.loads(response_data)
 
 class StockRequestHandler(BaseHTTPRequestHandler):
@@ -35,13 +115,22 @@ class StockRequestHandler(BaseHTTPRequestHandler):
     Handles HTTP GET and POST requests for stock queries and order placements.
     """
     def do_GET(self):
+        print(f"Processing request in thread: {threading.current_thread().name}")
+        parsed_path = urlparse(self.path)
+        
+        if parsed_path.path.split('/')[1] == "stocks":
+            stock = parsed_path.path.split('/')[-1]
+            self.get_stocks_api(stock)
+        elif parsed_path.path.split('/')[1] == "orders":
+            transaction_id = parsed_path.path.split('/')[-1]
+            self.get_orders_api(transaction_id)
+        else:
+            self.get_leader_api()
+        
+    def get_stocks_api(self, stock):
         """
         Handles GET requests to retrieve stock information.
         """
-        print(f"Processing request in thread: {threading.current_thread().name}")
-        parsed_path = urlparse(self.path)
-        stock = parsed_path.path.split('/')[-1]
-
         cache_response = LRUCache.get(stock)
         print(f"this is cache - {LRUCache.cache}")
         print(f"printing cache response - {cache_response}")
@@ -80,6 +169,50 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-type', 'application/json')
         self.end_headers()
+        self.wfile.write(json.dumps(response).encode('utf-8'))
+
+    def get_orders_api(self, transaction_id):
+        """
+        This GET API fetches order details from backend services
+        """
+        # Call backend service to get order information
+        response = forward_request(request_type="GET", transaction_id=transaction_id)
+        # Prepare response based on backend response
+        if response.get("message") == "error":
+            response = {
+                "error": {
+                    "code": 404,
+                    "message": "transaction_id not found"
+                }
+            }
+        else:
+            response = {
+                "data": {"transaction_id" : transaction_id,
+                            "name": response[transaction_id]["name"],
+                            "quantity":response[transaction_id]["quantity"],
+                            "orderType": response[transaction_id]["orderType"] }
+            }
+        # Setting response headers
+        self.send_response(200)
+        self.send_header('Content-type', 'application/json')
+        self.end_headers()
+        # Send JSON response
+        self.wfile.write(json.dumps(response).encode('utf-8'))
+
+    def get_leader_api(self):
+        """
+        This GET API fetches leader details
+        """
+        with leader_lock:
+            response = {
+                "data": {
+                    "leader": leader_id
+                }
+            }
+        self.send_response(200)
+        self.send_header('Content-type', 'application/json')
+        self.end_headers()
+        # Send JSON response
         self.wfile.write(json.dumps(response).encode('utf-8'))
 
     # POST request handler
@@ -185,4 +318,6 @@ def start_server(server_class=ThreadPoolHTTPServer, handler_class=StockRequestHa
 
 
 if __name__ == "__main__":
+    leader_id = 3 # Initially set leader as replica 3 (highest port number)
+    elect_leader()
     start_server()
