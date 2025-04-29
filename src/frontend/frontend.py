@@ -1,41 +1,31 @@
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
-from concurrent.futures import ThreadPoolExecutor
-import threading, json, time
-import http.client
-import os, sys
-from socketserver import ThreadingMixIn
 from LRUCache import LRUCache_Class
+import threading, json, time, http.client, os, sys
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(base_dir)
 from helper_functions import get_replica
+from threadpool_http_server import ThreadPoolHTTPServer
 
-LRUCache = LRUCache_Class(10)
 global leader_id 
+LRUCache = LRUCache_Class(10)
 leader_lock = threading.Lock()
 
 def notify_replicas(leader_id):
     """
     Method to notify all order replicas about the leader
     """
-    replicas = [1,2,3]
-    json_data = {
-                    "leader": leader_id
-                }
-    json_data_str = json.dumps(json_data)
-    print(f"This is replicas list:{replicas}")
-    for id in replicas:
+    replicas = [1, 2, 3]
+    data = json.dumps({"leader": leader_id})
+    for rid in replicas:
         try:
-            print(f"Notifying id - {id}")
-            replica_ip, replica_port = get_replica(str(id))
-            replica_conn = http.client.HTTPConnection(replica_ip, replica_port)    
-            replica_conn.request("POST", "/leader", json_data_str, headers={"Content-type": "application/json"})
-            response = replica_conn.getresponse()
-            response = response.read().decode()
-            response = json.loads(response)
-            print(f"Notification successful for {id}")
+            ip, port = get_replica(str(rid))
+            conn = http.client.HTTPConnection(ip, port)
+            conn.request("POST", "/leader", data, headers={"Content-type": "application/json"})
+            resp = conn.getresponse().read().decode()
+            print(f"Notified replica {rid}: {resp}")
         except Exception as e:
-            print(f"Notification failed for {id} with error: {e}")
+            print(f"Failed to notify replica {rid}: {e}")
 
 def elect_leader():
     """
@@ -76,44 +66,30 @@ def forward_request(request_type, stock=None, transaction_id = None, request_bod
     try:
         order_conn = http.client.HTTPConnection(leader_ip, leader_port)
         order_conn.request("GET", "/status")
-        response = order_conn.getresponse().status
-        print("connection established")
-    except Exception as e:
-        print(f"Could not establish connection with leader_replica with error: {e}")
-        print(f"Electing new leader")
+        if order_conn.getresponse().status != 200:
+            raise Exception("Leader not responding")
+    except:
         elect_leader()
         leader_ip, leader_port = get_replica(leader_id)
-        order_conn = http.client.HTTPConnection(leader_ip, leader_port)
+        order_conn = http.client.HTTPConnection(ip, port)
 
     print("Backend connection successfully established")
     if request_type == "GET" and stock is not None:
         # Make a GET request to catalog service
         print("Make a GET request to catalog service")
         catalog_conn.request("GET", f"/{stock}")
-        response = catalog_conn.getresponse()
-        response_data = response.read().decode()
-        catalog_conn.close()
-        
+        return json.loads(catalog_conn.getresponse().read().decode())
     elif request_type == "GET" and transaction_id is not None:
         # Make a GET request to order service 
         print("Make a GET request to order service")
         order_conn.request("GET", f"/{transaction_id}")
-        response = order_conn.getresponse()
-        response_data = response.read().decode()
-        order_conn.close()
-        
+        return json.loads(order_conn.getresponse().read().decode())
     else:
         # Make a POST request to order service
         print("Make a POST request to order service")
-        json_data_str = json.dumps(request_body)
-        order_conn.request("POST", f"/orders", json_data_str, headers={"Content-type": "application/json"})
-        print("placed")
-        response = order_conn.getresponse()
-        print(response)
-        response_data = response.read().decode()
-        order_conn.close()
-
-    return json.loads(response_data)
+        body = json.dumps(request_body)
+        order_conn.request("POST", "/orders", body, headers={"Content-type": "application/json"})
+        return json.loads(order_conn.getresponse().read().decode())
 
 class StockRequestHandler(BaseHTTPRequestHandler):
     """
@@ -121,14 +97,11 @@ class StockRequestHandler(BaseHTTPRequestHandler):
     """
     def do_GET(self):
         print(f"Processing request in thread: {threading.current_thread().name}")
-        parsed_path = urlparse(self.path)
-        
-        if parsed_path.path.split('/')[1] == "stocks":
-            stock = parsed_path.path.split('/')[-1]
-            self.get_stocks_api(stock)
-        elif parsed_path.path.split('/')[1] == "orders":
-            transaction_id = parsed_path.path.split('/')[-1]
-            self.get_orders_api(transaction_id)
+        path = urlparse(self.path).path.split("/")
+        if path[1] == "stocks":
+            self.get_stocks_api(path[-1])
+        elif path[1] == "orders":
+            self.get_orders_api(path[-1])
         else:
             self.get_leader_api()
         
@@ -136,96 +109,46 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         """
         Handles GET requests to retrieve stock information.
         """
-        cache_response = LRUCache.get(stock)
         print(f"this is cache - {LRUCache.cache}")
-        print(f"printing cache response - {cache_response}")
-
-        if cache_response!= -1:
-            print(f"product present in cache")
-            response = {
-                "data": cache_response
-            }
-        else:   
-            response = forward_request(request_type="GET", stock=stock)
-            print(response)
-            if response.get("message") == "success":
-                for stock, data in response.items():
-                    if stock != 'message':
-                        name = data.get('name')
-                        quantity = data.get('quantity')
-                        price = data.get('price')
-                LRUCache.put(stock,response[stock])
+        response = LRUCache.get(stock)
+        if response == -1:
+            backend_response = forward_request("GET", stock=stock)
+            if backend_response.get("message") == "success":
+                stock_data = backend_response[stock]
+                LRUCache.put(stock, stock_data)
                 print(f"this is cache after insertion - {LRUCache.cache}")
-                response = {
-                        "data": {
-                            "name": name,
-                            "price": price,
-                            "quantity": quantity
-                        }
-                    }
+                response = {"data": stock_data}
             else:
-                response = {
-                            "error": {
-                                "code": 404,
-                                "message": "Stock not found"
-                                }
-                            }
-
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.end_headers()
-        self.wfile.write(json.dumps(response).encode('utf-8'))
+                response = {"error": {"code": 404, "message": "Stock not found"}}
+        else:
+            print(f"product present in cache")
+            response = {"data": response}
+        self.respond_json(response)
 
     def get_orders_api(self, transaction_id):
         """
         This GET API fetches order details from backend services
         """
         # Call backend service to get order information
-        response = forward_request(request_type="GET", transaction_id=transaction_id)
-        # Prepare response based on backend response
-        if response.get("message") == "error":
-            response = {
-                "error": {
-                    "code": 404,
-                    "message": "transaction_id not found"
-                }
-            }
+        data = forward_request("GET", transaction_id=transaction_id)
+        if data.get("message") == "error":
+            response = {"error": {"code": 404, "message": "transaction_id not found"}}
         else:
-            response = {
-                "data": {"transaction_id" : transaction_id,
-                            "name": response[transaction_id]["name"],
-                            "quantity":response[transaction_id]["quantity"],
-                            "orderType": response[transaction_id]["orderType"] }
-            }
-        # Setting response headers
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.end_headers()
-        # Send JSON response
-        self.wfile.write(json.dumps(response).encode('utf-8'))
+            response = {"data": {"transaction_id": transaction_id, **data[transaction_id]}}
+        self.respond_json(response)
 
     def get_leader_api(self):
         """
         This GET API fetches leader details
         """
         with leader_lock:
-            response = {
-                "data": {
-                    "leader": leader_id
-                }
-            }
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.end_headers()
-        # Send JSON response
-        self.wfile.write(json.dumps(response).encode('utf-8'))
+            self.respond_json({"data": {"leader": leader_id}})
 
     # POST request handler
     def do_POST(self):
         print(f"Processing request in thread: {threading.current_thread().name}")
-        parsed_path = urlparse(self.path)
-        if parsed_path.path.split('/')[1] == "order":
-            print("entered")
+        path = urlparse(self.path).path.split("/")
+        if path[1] == "order":
             self.post_order_api()
         else:
             self.post_cache_api()
@@ -234,50 +157,28 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         """
         Handles POST requests to place stock orders.
         """
-        content_length = int(self.headers['Content-Length'])
-        request_data = self.rfile.read(content_length)
-        json_data = json.loads(request_data.decode('utf-8'))
-        print(json_data)
-        
-        response = forward_request(request_type="POST", request_body=json_data)
-
-        if response.get("message") == "success": 
-            response = {
-                        "data": {
-                            "transaction_number": response.get("transaction_id")
-                        }
-                    }
-            self.send_response(200)
+        length = int(self.headers.get('Content-Length'))
+        data = json.loads(self.rfile.read(length).decode())
+        result = forward_request("POST", request_body=data)
+        if result.get("message") == "success":
+            self.respond_json({"data": {"transaction_number": result["transaction_id"]}})
         else:
-            response = {
-                        "error": {
-                            "code": 404,
-                            "message": "Stock not found"
-                        }
-                    }
-            self.send_response(200)  # Keeping 200 OK for order failures
-        
-        self.send_header('Content-type', 'application/json')
-        self.end_headers()
-        self.wfile.write(json.dumps(response).encode('utf-8'))
+            self.respond_json({"error": {"code": 404, "message": "Stock not found"}})
 
     def post_cache_api(self):
         """
         This POST API is used by catalog backend service to clear the cache for a given product
         """
-        content_length = int(self.headers['Content-Length'])
-        post_data = self.rfile.read(content_length)
-        json_data = json.loads(post_data.decode('utf-8'))
-        print(json_data)
-        stock = json_data["name"]
-        # Remove the given stock from cache
-        LRUCache.remove(stock)
-        response = { "message" : "successly removed stock from cache"}
+        length = int(self.headers.get('Content-Length'))
+        data = json.loads(self.rfile.read(length).decode())
+        LRUCache.remove(data["name"])
+        self.respond_json({"message": "successfully removed stock from cache"})
+
+    def respond_json(self, data):
         self.send_response(200)
         self.send_header('Content-type', 'application/json')
         self.end_headers()
-        # Send JSON response
-        self.wfile.write(json.dumps(response).encode('utf-8'))
+        self.wfile.write(json.dumps(data).encode())
 
     def finish(self):
         """
@@ -286,34 +187,12 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         print(f"Finishing request processing in thread: {threading.current_thread().name}")
         super().finish()
 
-# BEGIN AI CODE: ChatGPT. PROMPT: Create a Python HTTP server with a fixed-size thread pool to handle requests concurrently.
-
-class ThreadPoolHTTPServer(ThreadingMixIn, HTTPServer):
-    """
-    Custom HTTP server with a thread pool for handling multiple requests concurrently.
-    """
-    def __init__(self, *args, **kwargs):
-        self.executor = ThreadPoolExecutor(max_workers=5)  # Adjust max_workers as needed
-        super().__init__(*args, **kwargs)
-
-    # Method to process incoming requests
-    def process_request(self, request, client_address):
-        print(f"process_request called from {client_address} ")
-        client_address = client_address[0]  # Extract the client address from the tuple
-        self.executor.submit(self.__new_request_thread, request, client_address)
-
-    # Method to create a new thread for each request
-    def __new_request_thread(self, request, client_address):
-        self.RequestHandlerClass(request, client_address, self)
-
-# END AI CODE: ChatGPT. PROMPT: Create a Python HTTP server with a fixed-size thread pool to handle requests concurrently.
-
 def start_server(server_class=ThreadPoolHTTPServer, handler_class=StockRequestHandler, port=35000):
     """
     Initializes and starts the HTTP server.
     """
     server_address = ('', port)
-    httpd = server_class(server_address, handler_class)
+    httpd = server_class(server_address, handler_class, max_workers=5)
     print(f'Starting server on port {port}...')
     
     try:

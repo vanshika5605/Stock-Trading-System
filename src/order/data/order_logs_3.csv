@@ -1,5 +1,7 @@
-1,BoarCo,sell,2
-2,GameStart1,sell,2
-3,Stock5,buy,2
-4,GameStart1,sell,2
-5,Stock10,buy,2
+1,MenhirCo,sell,2
+2,RottenFishCo,sell,2
+3,BoarCo,sell,2
+4,GameStart,sell,2
+5,GameStart,buy,2
+6,GameStart1,buy,2
+7,BoarCo,sell,2

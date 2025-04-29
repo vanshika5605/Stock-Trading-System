@@ -242,36 +242,6 @@ class OrderService(BaseHTTPRequestHandler):
         print(f"Finishing Current Task -{threading.current_thread().name}")
         super().finish()
 
-# BEGIN AI CODE: ChatGPT. PROMPT: Create a Python HTTP server with a fixed-size thread pool to handle requests concurrently.
-
-# Define a subclass of HTTPServer with ThreadPoolExecutor support
-class ThreadPoolHTTPServer(ThreadingMixIn, HTTPServer):
-    def __init__(self, Loaded_Disk, *args, **kwargs):
-        # Initialize ThreadPoolExecutor with max_workers
-        self.executor = ThreadPoolExecutor(max_workers=5)
-        self.RequestHandlerClass = kwargs["RequestHandlerClass"]
-        self.Loaded_Disk = Loaded_Disk
-        print(Loaded_Disk)
-        super().__init__(*args, **kwargs)
-
-    # Method to process incoming requests
-    def process_request(self, request, client_address):
-        print(f"process_request called from {client_address} ")
-        client_address = client_address[0]  # Extract the client address from the tuple    
-        # Submit each request to a new thread for concurrent handling
-        self.executor.submit(self.__new_request_thread, request, client_address)
-        
-    # Method to create a new thread for each request
-    def __new_request_thread(self, request, client_address):
-        self.RequestHandlerClass(request, client_address, self)
-
-# END AI CODE: ChatGPT. PROMPT: Create a Python HTTP server with a fixed-size thread pool to handle requests concurrently.
-
-    # Method to close the server and save changes to disk
-    def server_close(self):
-        self.Loaded_Disk._save_changes_to_disk()
-        super().server_close()
-
 # Class to load and save order logs to/from disk
 class OrderDiskLoader:
     def __init__(self, logs_file):
@@ -315,7 +285,7 @@ class OrderDiskLoader:
             params.order_logs = {}
 
     # Method to save new order logs to disk
-    def _save_changes_to_disk(self):
+    def save(self):
         print("Saving data to disk")
         try:
             with open(self.logs_file, 'w', newline='') as file:
@@ -388,11 +358,10 @@ def check_and_sync():
         
 # Method to run the server
 def run_server(port, ORDER_LOGS):
-    Loaded_Disk = OrderDiskLoader(ORDER_LOGS)
     #check if sync is required
     check_and_sync()
     server_address = ('', port)
-    httpd = ThreadPoolHTTPServer(Loaded_Disk, server_address, RequestHandlerClass=lambda *args, **kwargs: OrderService(*args, **kwargs))
+    httpd = ThreadPoolHTTPServer(server_address, RequestHandlerClass=lambda *args, **kwargs: OrderService(*args, **kwargs), max_workers=5, disk_loader=OrderDiskLoader(ORDER_LOGS))
     print('Order service running on port', port)
     #register signal handler for graceful shutdown when SIGTERM or SIGINT is received
     signal.signal(signal.SIGTERM, lambda x,_: shutdown(x, httpd))
