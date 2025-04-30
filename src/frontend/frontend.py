@@ -1,6 +1,7 @@
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse
 from LRUCache import LRUCache_Class
+import argparse
 import threading, json, time, http.client, os, sys
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(base_dir)
@@ -8,6 +9,7 @@ from helper_functions import get_replica
 from threadpool_http_server import ThreadPoolHTTPServer
 
 global leader_id 
+USE_CACHE = True    # default
 LRUCache = LRUCache_Class(10)
 leader_lock = threading.Lock()
 
@@ -110,12 +112,18 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         Handles GET requests to retrieve stock information.
         """
         print(f"this is cache - {LRUCache.cache}")
-        response = LRUCache.get(stock)
+        
+        if USE_CACHE:
+            cached = LRUCache.get(stock)
+        else:
+            cached = -1                # force cache miss
+
         if response == -1:
             backend_response = forward_request("GET", stock=stock)
             if backend_response.get("message") == "success":
                 stock_data = backend_response[stock]
-                LRUCache.put(stock, stock_data)
+                if USE_CACHE:
+                    LRUCache.put(stock, stock_data)
                 print(f"this is cache after insertion - {LRUCache.cache}")
                 response = {"data": stock_data}
             else:
@@ -171,7 +179,8 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         """
         length = int(self.headers.get('Content-Length'))
         data = json.loads(self.rfile.read(length).decode())
-        LRUCache.remove(data["name"])
+        if USE_CACHE:
+            LRUCache.remove(data["name"])
         self.respond_json({"message": "successfully removed stock from cache"})
 
     def respond_json(self, data):
@@ -201,8 +210,32 @@ def start_server(server_class=ThreadPoolHTTPServer, handler_class=StockRequestHa
         print("Shutting down server...")
         httpd.server_close()
 
+# BEGIN AI CODE: ChatGPT. PROMPT: Help me implement a toggle on and off when starting a service, to use caching or not use caching.
+
+def parse_cli():
+    """
+    Parse --cache on|off (also supports env var USE_CACHE=0/1).
+    """
+    parser = argparse.ArgumentParser(description="Front-end service")
+    parser.add_argument(
+        "--cache",
+        choices=["on", "off"],
+        default=None,
+        help="Enable or disable in-memory cache (default: on)",
+    )
+    args = parser.parse_args()
+
+    env_flag = os.getenv("USE_CACHE")          # e.g. 0 / 1
+    if args.cache:                             # CLI takes priority
+        return args.cache == "on"
+    if env_flag is not None:
+        return env_flag != "0"
+    return True    
+
+# END AI CODE: ChatGPT. PROMPT: Help me implement a toggle on and off when starting a service, to use caching or not use caching.
 
 if __name__ == "__main__":
+    USE_CACHE = parse_cli()     # <-- sets the global flag
     leader_id = 3 # Initially set leader as replica 3 (highest port number)
     elect_leader()
     start_server()

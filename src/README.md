@@ -13,8 +13,14 @@ python3 order.py --port <port> --replica_id <id>
 ```
 
 Step 3: Then start the frontend
+
+With caching:
 ```
-python3 front_end.py
+python3 front_end.py --cache on
+```
+Without caching:
+```
+python3 front_end.py --cache off
 ```
 Step 4: And then the client using
 ```
