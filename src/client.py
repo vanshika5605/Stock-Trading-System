@@ -19,7 +19,9 @@ def fetch_stock_data(connection, stock_name):
         return json.loads(response.read().decode())
     except Exception as error:
         print(f"GET request error: {error} - Retrying...")
-        return fetch_stock_data(connection, stock_name)
+        time.sleep(0.5)
+    return {"error": {"code": 500, "message": "Failed to fetch stock data"}}
+        # return fetch_stock_data(connection, stock_name)
 
 def place_order(connection, stock_name):
     """Place an order via a POST request if conditions are met."""

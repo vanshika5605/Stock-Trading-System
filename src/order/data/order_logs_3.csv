@@ -1,7 +1,9 @@
-1,MenhirCo,sell,2
-2,RottenFishCo,sell,2
-3,BoarCo,sell,2
-4,GameStart,sell,2
-5,GameStart,buy,2
-6,GameStart1,buy,2
-7,BoarCo,sell,2
+1,Stock1,sell,2
+2,BoarCo,sell,2
+3,MenhirCo,buy,2
+4,Stock5,sell,2
+5,GameStart1,sell,2
+6,Stock8,sell,2
+7,Stock2,sell,2
+8,MenhirCo,buy,2
+9,Stock9,buy,2

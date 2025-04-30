@@ -118,7 +118,7 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         else:
             cached = -1                # force cache miss
 
-        if response == -1:
+        if cached == -1:
             backend_response = forward_request("GET", stock=stock)
             if backend_response.get("message") == "success":
                 stock_data = backend_response[stock]

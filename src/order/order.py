@@ -12,6 +12,7 @@ import argparse
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(base_dir)
 from helper_functions import get_replica, get_frontend_host_port
+from threadpool_http_server import ThreadPoolHTTPServer
 
 # Class to hold shared attributes
 class Memory_attributes:
@@ -35,29 +36,37 @@ class OrderService(BaseHTTPRequestHandler):
         self.lock = threading.Lock()
         super().__init__(*args, **kwargs)
 
+    def _get_catalog_connection(self):
+        catalog_ip = os.environ.get("CATALOG_IP") if os.environ.get("CATALOG_IP") else "localhost"
+        return http.client.HTTPConnection(catalog_ip, 34000)
+
+    def _get_replica_connection(self, replica_id):
+        order_ip, order_port = get_replica(str(replica_id))
+        return http.client.HTTPConnection(order_ip, order_port)
+
+    def _send_json_response(self, data, status=200):
+        self.send_response(status)
+        self.send_header('Content-type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode('utf-8'))
+
     # Method to send a GET request to the catalog service for stock quantity
     def get_catalog(self, stock_name):
         # Establish connection with the catalog service
-        catalog_ip = os.environ.get("CATALOG_IP") if os.environ.get("CATALOG_IP") else "localhost"
-        catalog_conn = http.client.HTTPConnection(catalog_ip, 34000)
+        catalog_conn = self._get_catalog_connection()
         catalog_conn.request("GET", f"/stocks/{stock_name}")
-        response = catalog_conn.getresponse()
-        response = response.read().decode()
-        response = json.loads(response)
-        return response
+        response = catalog_conn.getresponse().read().decode()
+        return json.loads(response)
     
     # Method to send a POST request to try and place an order for a certain stock.
     def post_catalog(self, json_data):
         # Establish connection with the catalog service
-        catalog_ip = os.environ.get("CATALOG_IP") if os.environ.get("CATALOG_IP") else "localhost"
-        catalog_conn = http.client.HTTPConnection(catalog_ip, 34000)
+        catalog_conn = self._get_catalog_connection()
         json_data_str = json.dumps(json_data)
         # stock_name = json_data.get("name")
         catalog_conn.request("POST", f"/orders", json_data_str, headers={"Content-type": "application/json"})
-        response = catalog_conn.getresponse()
-        response = response.read().decode()
-        response = json.loads(response) 
-        return response
+        response = catalog_conn.getresponse().read().decode()
+        return json.loads(response)
 
     def get_order_api(self,transaction_id):
         # API to fetch the order details 
@@ -82,23 +91,15 @@ class OrderService(BaseHTTPRequestHandler):
                 response_data = {"message": "error"}
             # Write the response data to the client
             print(response_data)
-            self.wfile.write(json.dumps(response_data).encode('utf-8'))
+            self._send_json_response(response_data)
 
     def get_status_api(self):
          # API exposed to check if the service is up and running
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.end_headers()
-        response_data = {"message": "service is up!"}
-        self.wfile.write(json.dumps(response_data).encode('utf-8'))
+        self._send_json_response({"message": "service is up!"})
 
     def get_last_transaction_id(self):
-        # API exposed to get the last order ID
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.end_headers()
-        response_data = {"last_transaction_id": params.last_transaction_id}
-        self.wfile.write(json.dumps(response_data).encode('utf-8'))
+        # API exposed to get the last transaction ID
+        self._send_json_response({"last_transaction_id": params.last_transaction_id})
 
     def sync_from_orderno_api(self):
         content_length = int(self.headers['Content-Length'])
@@ -121,26 +122,7 @@ class OrderService(BaseHTTPRequestHandler):
                 if int(key) > int(last_transaction_id):
                     response[key] = params.order_logs[key]
         print(f"Sending order_logs to replica - {response}")
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps(response).encode('utf-8'))
-
-    # Method to handle all GET APIs   
-    def do_GET(self):
-        parsed_path = urlparse(self.path)
-        if parsed_path.path.split('/')[1]=="status":
-            self.get_status_api()
-
-        elif parsed_path.path.split('/')[1]=="last":
-            self.get_last_transaction_id()
-           
-        elif parsed_path.path.split('/')[1]=="syncfrom":
-            #order_number = parsed_path.path.split('/')[-1]
-            self.sync_from_orderno_api()
-        else:
-            transaction_id = parsed_path.path.split('/')[-1]
-            print(f"information needed for order number = {transaction_id}")
-            self.get_order_api(transaction_id)
+        self._send_json_response(response)
 
     def post_leader_api(self):
         # API exposed to get notified which order replica is the leader
@@ -151,10 +133,7 @@ class OrderService(BaseHTTPRequestHandler):
         with self.lock:
             params.leader = leader
         print(f"This is the order leader {leader}")
-        response = {"message": "success"}
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps(response).encode('utf-8'))
+        self._send_json_response({"message": "success"})
 
     def post_order_sync(self,order):
         # Method to post latest order_logs to other replicas
@@ -165,13 +144,10 @@ class OrderService(BaseHTTPRequestHandler):
         print(f"Replicas to send order_logs - {replicas}")
         for id in replicas:
             print(f"Sending order to replica-{id}")
-            order_ip, order_port = get_replica(str(id))
-            order_conn = http.client.HTTPConnection(order_ip,order_port)
-            json_data_str = json.dumps(order)
-            order_conn.request("POST", f"/sync", json_data_str, headers={"Content-type": "application/json"})
-            response = order_conn.getresponse()
-            response = response.read().decode()
-            response = json.loads(response) 
+            order_conn = self._get_replica_connection(id)
+            order_conn.request("POST", f"/sync", json.dumps(order), headers={"Content-type": "application/json"})
+            response = order_conn.getresponse().read().decode()
+            response = json.loads(response)
         return response
     
     def post_sync_api(self):
@@ -184,11 +160,8 @@ class OrderService(BaseHTTPRequestHandler):
             if params.last_transaction_id < int(json_data.get("transaction_id")):
                 params.last_transaction_id = int(json_data.get("transaction_id"))
         print(f"Printing order_logs after sync - {params.order_logs}")
-        response = {"message": "sync is successful!"}
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps(response).encode('utf-8'))
-
+        self._send_json_response({"message": "sync is successful!"})
+        
     def post_order_api(self):
         # Read the incoming POST data
         content_length = int(self.headers['Content-Length'])
@@ -220,12 +193,27 @@ class OrderService(BaseHTTPRequestHandler):
         except Exception as e:
             print(f"Error encountered : {e}")   
             response = {"message": "error"}
-                      
+        
         # Send the HTTP response
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps(response).encode('utf-8'))
+        self._send_json_response(response)              
+    
+    # Method to handle all GET APIs   
+    def do_GET(self):
+        parsed_path = urlparse(self.path)
+        if parsed_path.path.split('/')[1]=="status":
+            self.get_status_api()
 
+        elif parsed_path.path.split('/')[1]=="last":
+            self.get_last_transaction_id()
+           
+        elif parsed_path.path.split('/')[1]=="syncfrom":
+            #order_number = parsed_path.path.split('/')[-1]
+            self.sync_from_orderno_api()
+        else:
+            transaction_id = parsed_path.path.split('/')[-1]
+            print(f"information needed for order number = {transaction_id}")
+            self.get_order_api(transaction_id)
+            
     # POST request handler  
     def do_POST(self):
         # Read the incoming POST data
@@ -307,10 +295,7 @@ def check_and_sync():
     # Establish connection with the front end
         conn = http.client.HTTPConnection(front_host, front_port)
         conn.request("GET", "/leader")
-        response = conn.getresponse()
-        response = response.read().decode()
-        response = json.loads(response)
-        leader = response.get("data")["leader"]
+        leader = json.loads(conn.getresponse().read().decode()).get("data", {}).get("leader")
     except Exception as e:
         print(f"Frontend is not up yet - {e}")
         return
@@ -332,18 +317,13 @@ def check_and_sync():
             print(f"Leader is replica-{leader} with ip - {leader_ip} and port - {leader_port}")
             conn = http.client.HTTPConnection(leader_ip, leader_port)
             conn.request("GET", "/last", headers={"Content-type": "application/json"})
-            response = conn.getresponse()
-            response = response.read().decode()
-            response = json.loads(response)
-            leader_last_transaction_id = response.get("last_transaction_id")
+            leader_last_transaction_id = json.loads(conn.getresponse().read().decode()).get("last_transaction_id")
             print(f"Leader's last transaction id - {leader_last_transaction_id}")
             if leader_last_transaction_id > params.last_transaction_id:
                 #sync required
                 print("Syncing order_logs from leader")
                 conn.request("GET", "/syncfrom", headers={"Content-type": "application/json"}, body=json.dumps({"last_transaction_id":params.last_transaction_id}))
-                response = conn.getresponse()
-                response = response.read().decode()
-                response = json.loads(response)
+                response = json.loads(conn.getresponse().read().decode())
                 print(f"Orders to be synced:{response}")
                 with params.lock:
                     for key in response.keys():
