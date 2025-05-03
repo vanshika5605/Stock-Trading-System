@@ -1,0 +1,20 @@
+===== Front‑end service basic tests =====
+
+[1] GET /leader
+{"data": {"leader": 3}}
+[2] GET /stocks/GameStart   (expect backend fetch)
+{"data": {"name": "GameStart", "quantity": 124, "price": 15.99, "tradingVolume": 1354}}
+[3] GET /stocks/GameStart   (expect cache hit)
+{"data": {"name": "GameStart", "quantity": 124, "price": 15.99, "tradingVolume": 1354}}
+[4] POST /order  (buy 5 GameStart)
+{"data": {"transaction_number": 52}}
+[5] GET /orders/44
+{"data": {"transaction_id": "44", "name": "GameStart", "quantity": 5, "orderType": "buy"}}
+[6] POST /cache   (remove GameStart)
+{"message": "successfully removed stock from cache"}
+[7] GET /stocks/GameStart   (after cache clear)
+{"data": {"name": "GameStart", "quantity": 119, "price": 15.99, "tradingVolume": 1359}}
+[8] POST /order  (buy 100000 GameStart – expect error)
+{"error": {"code": 404, "message": "Stock not found"}}
+[9] GET /orders/9999  (should return error)
+{"error": {"code": 404, "message": "transaction_id not found"}}

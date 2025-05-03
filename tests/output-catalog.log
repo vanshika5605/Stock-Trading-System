@@ -1,0 +1,16 @@
+===== Catalog service basic tests =====
+
+[1] GET /GameStart
+{"message": "success", "GameStart": {"name": "GameStart", "quantity": 117, "price": 15.99, "tradingVolume": 1317}}
+[2] GET /DoesNotExist
+{"message": "stock not found"}
+[3] POST buy 10 GameStart
+{"message": "success"}
+[4] GET /GameStart after buy
+{"message": "success", "GameStart": {"name": "GameStart", "quantity": 107, "price": 15.99, "tradingVolume": 1327}}
+[5] POST buy 10000 GameStart
+{"message": "insufficient stock"}
+[6] POST sell 20 GameStart
+{"message": "success"}
+[7] GET /GameStart after sell
+{"message": "success", "GameStart": {"name": "GameStart", "quantity": 127, "price": 15.99, "tradingVolume": 1347}}

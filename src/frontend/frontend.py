@@ -172,7 +172,7 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         if result.get("message") == "success":
             self.respond_json({"data": {"transaction_number": result["transaction_id"]}})
         else:
-            self.respond_json({"error": {"code": 404, "message": "Stock not found"}})
+            self.respond_json({"error": {"code": 404, "message": "Error while placing order"}})
 
     def post_cache_api(self):
         """

@@ -1,0 +1,18 @@
+===== Order service basic tests =====
+
+[1] GET /status
+{"message": "service is up!"}
+[2] GET /last
+{"last_transaction_id": 49}
+[3] POST /orders (buy 5 GameStart)
+{"message": "success", "transaction_id": 50}
+[4] GET /last (after buy)
+{"last_transaction_id": 50}
+[5] GET /35   (details of order no 35)
+{"message": "success", "35": {"name": "MenhirCo", "quantity": 2, "orderType": "sell"}}
+[6] POST /orders (buy 100000 GameStart)
+{"message": "error"}
+[7] POST /orders (sell 2 GameStart)
+{"message": "success", "transaction_id": 51}
+[8] GET /9999  (should return error)
+{"message": "error"}
