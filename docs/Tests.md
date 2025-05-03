@@ -4,7 +4,7 @@ All the tests below were performed using a Cache size of 10, order probability (
 
 First we start the frontend service, catalog service and 2 order replicas with ids -1 and 2.
 
-// add screenshots of starting
+![alt text](image.png)
 
 ### Test 1: Testing if the caching is working (Part 1)
 

@@ -130,7 +130,7 @@ class StockRequestHandler(BaseHTTPRequestHandler):
                 response = {"error": {"code": 404, "message": "Stock not found"}}
         else:
             print(f"product present in cache")
-            response = {"data": response}
+            response = {"data": cached}
         self.respond_json(response)
 
     def get_orders_api(self, transaction_id):
@@ -168,6 +168,7 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get('Content-Length'))
         data = json.loads(self.rfile.read(length).decode())
         result = forward_request("POST", request_body=data)
+        print(result)
         if result.get("message") == "success":
             self.respond_json({"data": {"transaction_number": result["transaction_id"]}})
         else:

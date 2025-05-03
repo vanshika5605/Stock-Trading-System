@@ -33,7 +33,6 @@ params = Memory_attributes()
 class OrderService(BaseHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         # Initialize a lock for thread safety
-        self.lock = threading.Lock()
         super().__init__(*args, **kwargs)
 
     def _get_catalog_connection(self):
@@ -70,11 +69,8 @@ class OrderService(BaseHTTPRequestHandler):
 
     def get_order_api(self,transaction_id):
         # API to fetch the order details 
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.end_headers()
         # Acquire the lock and check if the transaction_id is present in order_logs
-        with self.lock:
+        with params.lock:
             print(params.order_logs)
             if transaction_id in params.order_logs:
                 # If the transaction_id is found, construct the response data
@@ -117,7 +113,7 @@ class OrderService(BaseHTTPRequestHandler):
                 print(row)
                 if row is not None and int(row[0]) > last_transaction_id:
                     response[row[0]] = { "name": row[1], "quantity": row[2]}
-        with self.lock:
+        with params.lock:
             for key in params.order_logs.keys():
                 if int(key) > int(last_transaction_id):
                     response[key] = params.order_logs[key]
@@ -130,32 +126,37 @@ class OrderService(BaseHTTPRequestHandler):
         post_data = self.rfile.read(content_length)
         json_data = json.loads(post_data.decode('utf-8'))
         leader = json_data.get("leader")
-        with self.lock:
+        with params.lock:
             params.leader = leader
         print(f"This is the order leader {leader}")
         self._send_json_response({"message": "success"})
 
     def post_order_sync(self,order):
         # Method to post latest order_logs to other replicas
-        with self.lock:
-            replicas = params.replicas
-            if params.leader in replicas:
-                replicas.remove(params.leader)
-        print(f"Replicas to send order_logs - {replicas}")
-        for id in replicas:
-            print(f"Sending order to replica-{id}")
-            order_conn = self._get_replica_connection(id)
-            order_conn.request("POST", f"/sync", json.dumps(order), headers={"Content-type": "application/json"})
-            response = order_conn.getresponse().read().decode()
-            response = json.loads(response)
-        return response
+        target_ids = [rid for rid in params.replicas if rid != params.leader]
+
+        last_ok = None
+        for rid in target_ids:
+            try:
+                order_ip, order_port = get_replica(str(rid))
+                conn = http.client.HTTPConnection(order_ip, order_port, timeout=2)
+                conn.request("POST", "/sync", json.dumps(order),
+                            headers={"Content-type": "application/json"})
+                resp_body = conn.getresponse().read().decode()
+                last_ok = json.loads(resp_body)
+                print(f"Replica‑{rid} synced")
+            except Exception as e:
+                # Log and continue – do **not** abort the whole request
+                print(f"Replica‑{rid} unreachable, skipping: {e}")
+
+        return last_ok
     
     def post_sync_api(self):
         # API exposed to sync the order_logs after other order replicas placed orders
         content_length = int(self.headers['Content-Length'])
         post_data = self.rfile.read(content_length)
         json_data = json.loads(post_data.decode('utf-8'))
-        with self.lock:
+        with params.lock:
             params.order_logs[json_data.get("transaction_id")] = { "name": json_data.get("name"), "quantity": json_data.get("quantity"), "orderType": json_data.get("orderType")}
             if params.last_transaction_id < int(json_data.get("transaction_id")):
                 params.last_transaction_id = int(json_data.get("transaction_id"))
@@ -173,8 +174,9 @@ class OrderService(BaseHTTPRequestHandler):
        
         try: 
             catalog_post_resp = self.post_catalog(json_data)
+            print(catalog_post_resp)
             if catalog_post_resp["message"] == "success":
-                with self.lock:
+                with params.lock:
                     # Generate a new transaction ID and update the last_transaction_id
                     new_transaction_id = params.last_transaction_id + 1
                     print("Order Successful, Transaction ID incremented to", new_transaction_id)
@@ -185,8 +187,11 @@ class OrderService(BaseHTTPRequestHandler):
                     print(f"printing order_logs after insertion - {params.order_logs}")
                     send_response = { "transaction_id": str(new_transaction_id),
                                                 "name": stock_name, "quantity": quantity, "orderType": order_type}
-                sync_response = self.post_order_sync(send_response)
-                print("completed")
+                try:
+                    self.post_order_sync(send_response)
+                except Exception as e:
+                    # Extremely defensive – should not fire now that post_order_sync() is protected
+                    print(f"Unexpected sync error: {e}")
             else:
                 response = {"message": "error"}
 

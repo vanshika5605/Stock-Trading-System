@@ -1,97 +1,113 @@
 import http.client
-import random
-import json
-import time
-import argparse
+import random, time, json
 
-# Constants
-ORDER_THRESHOLD = 0.5
-NUM_QUERIES = 1
-BENCHMARK_QUERIES = 10
-STOCK_ITEMS = ["GameStart", "GameStart1", "Python", "RottenFishCo", "RottenFishCo1", "BoarCo", "MenhirCo", "Boar", "Stock1", "Stock2", "Stock3", "Stock4", "Stock5", "Stock6", "Stock7", "Stock8", "Stock9", "Stock10", "Stock"]
-ORDER_TYPE = ["sell", "buy"]
+# Parameters for order probability and number of queries
+order_probability = 0.5
+num_queries = 3
+all_orders = {}
 
-def fetch_stock_data(connection, stock_name):
-    """Fetch stock details via a GET request."""
-    try:
-        connection.request("GET", f"/stocks/{stock_name}")
-        response = connection.getresponse()
-        return json.loads(response.read().decode())
-    except Exception as error:
-        print(f"GET request error: {error} - Retrying...")
-        time.sleep(0.5)
-    return {"error": {"code": 500, "message": "Failed to fetch stock data"}}
-        # return fetch_stock_data(connection, stock_name)
+def compare_order_data(conn):
+    print("Verifying orders")
+    # Compare local order data with data from front-end
+    for transaction_number, order_data in all_orders.items():
+        conn.request("GET", f"/orders/{transaction_number}")
+        response = conn.getresponse()
+        response = response.read().decode()
+        response = json.loads(response)
+        response_data = response.get("data")
+        if response_data is not None:
+            if response_data.get("name") == order_data.get("name") and response_data.get("quantity") == order_data.get("quantity"):
+                print ( f" Order_Number - {transaction_number} Information matched.")
+            else:
+                print ( f" Order_Number - {transaction_number} Information not matched!")
+        else : 
+            print (f" Order_Number - {transaction_number} not found!")
 
-def place_order(connection, stock_name):
-    """Place an order via a POST request if conditions are met."""
-    print("---Inside place order------")
-    order_type = random.choice(ORDER_TYPE)
-    order_data = json.dumps({"name": stock_name, "quantity": 2, "type": order_type})
-    try:
-        connection.request("POST", "/order", order_data, headers={"Content-type": "application/json"})
-        print("----After Response------")
-        response = connection.getresponse()
-        print(response.read().decode())
-    except Exception as error:
-        print(f"POST request error: {error} - Retrying...")
-        place_order(connection, stock_name)
+# Function to make requests to the server
+def make_request(conn):
+    # List of stocks
+    stocks = ["GameStart",
+    "RottenFishCo",
+    "MenhirCo",
+    "BoarCo",
+    "SkyForge",
+    "QuantumLeap",
+    "SolarisInc",
+    "ApexDynamics",
+    "VectorLabs",
+    "FusionWorks",
+    "GameStrt",
+    "RottenFishCo2",
+    "MenhirCorp",
+    "BoarCompany",
+    "SkyForgeX",
+    "QLeap",
+    "Solaris",
+    "ApexDynamics1",
+    "VectrLabs",
+    "FusionWorkz"]
+    ORDER_TYPE = ["sell", "buy"]
 
-def process_stock_requests(connection):
-    """Default behavior: Lookup + Optional order."""
-    for _ in range(NUM_QUERIES):
-        stock_name = random.choice(STOCK_ITEMS)
-        response = fetch_stock_data(connection, stock_name)
+    # Loop to make multiple requests
+    for _ in range(num_queries):
+        # Randomly choosing a stock from the list
+        index_var = random.randint(0, len(stocks) - 1)
+        stock_string = stocks[index_var]
+        response = None
+        try:
+            # Making a GET request to retrieve stock information
+            conn.request("GET", f"/stocks/{stock_string}")
+            response = conn.getresponse()
+            response = response.read().decode()
+            response = json.loads(response)
+        except Exception as e:
+            print(f"Error while making GET Request: {e} - Retrying to estabilish connection ")
+            conn.request("GET", f"/stocks/{stock_string}")
+        
+            response = conn.getresponse()
+            response = response.read().decode()
+            response = json.loads(response)
+        print()
         print(response)
 
-        error = response.get("error", {})
-        if error.get("code") != 404:
+        # If stock data is available
+        if response.get("data") is not None:
             available_quantity = response.get("data", {}).get("quantity", 0)
-            print(available_quantity)
-            if available_quantity > 0: #and random.random() >= ORDER_THRESHOLD:
-                place_order(connection, stock_name)
+            quantity_required = 2
+            # If stock is available and order probability is met, place an order
+            if available_quantity > quantity_required and random.random() >= order_probability:
+                json_data = {"name": stock_string, "quantity": quantity_required, "type": random.choice(ORDER_TYPE)}
+                json_data_str = json.dumps(json_data)
+                # Making a POST request to place an order
+                try: 
+                    print("Placing order")
+                    conn.request("POST", "/order", json_data_str, headers={"Content-type": "application/json"})
+                    response = conn.getresponse()
+                    response = response.read().decode()
+                    response = json.loads(response)
+                    print(response)
+                    if response.get("data") is not None:
+                        all_orders[response.get("data").get("transaction_number")] = {"name" : stock_string,
+                                      "quantity": quantity_required }
 
-def benchmark_request(connection, request_type):
-    """Perform 1000 LOOKUP or TRADE requests and record average latency."""
-    latencies = []
 
-    for _ in range(BENCHMARK_QUERIES):
-        stock_name = random.choice(STOCK_ITEMS)
-        try:
-            start = time.time()
-            if request_type == "LOOKUP":
-                connection.request("GET", f"/stocks/{stock_name}")
-            elif request_type == "TRADE":
-                order_type = random.choice(ORDER_TYPE)
-                order_data = json.dumps({"name": stock_name, "quantity": 2, "type": order_type})
-                connection.request("POST", "/order", order_data, headers={"Content-type": "application/json"})
-            else:
-                raise ValueError("Invalid request type")
-            
-            response = connection.getresponse()
-            response.read()
-            latencies.append(time.time() - start)
-        except Exception as error:
-            print(f"{request_type} request error: {error}")
+                except Exception as e:
+                    print(f"Error while making POST Request: {e} - Retrying to estabilish connection")
+                    conn.request("POST", "/order", json_data_str, headers={"Content-type": "application/json"})
+                    response = conn.getresponse()
+                    print(response.read().decode())
 
-    if latencies:
-        avg_latency = sum(latencies) / len(latencies)
-        with open("Latency_logs.txt", "a") as log_file:
-            log_file.write(f"{request_type} {avg_latency:.6f}\n")
-        print(f"[{request_type}] Average latency over {len(latencies)} requests: {avg_latency:.6f} sec")
+    compare_order_data(conn)
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--requestType", choices=["LOOKUP", "TRADE"], help="Run load test of specific request type")
-    args = parser.parse_args()
-
     try:
+        # Establishing connection with the server
         conn = http.client.HTTPConnection('localhost', 35000)
-        if args.requestType:
-            benchmark_request(conn, args.requestType)
-        else:
-            process_stock_requests(conn)
-    except Exception as error:
-        print(f"Failed to establish connection with front end: {error}")
-    finally:
-        conn.close()
+    except Exception as e:
+        print(f"Could not establish connection with front_end with error: {e}") 
+
+    # Making requests
+    make_request(conn)
+
+    # Closing the connection
+    conn.close()
