@@ -11,6 +11,7 @@ class ThreadPoolHTTPServer(ThreadingMixIn, HTTPServer):
         super().__init__(*args, **kwargs)
 
     def process_request(self, request, client_address):
+        print()
         print(f"[ThreadPool] Handling request from {client_address}")
         self.executor.submit(self.__new_request_thread, request, client_address)
 

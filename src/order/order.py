@@ -71,7 +71,6 @@ class OrderService(BaseHTTPRequestHandler):
         # API to fetch the order details 
         # Acquire the lock and check if the transaction_id is present in order_logs
         with params.lock:
-            print(params.order_logs)
             if transaction_id in params.order_logs:
                 # If the transaction_id is found, construct the response data
                 response_data = {
@@ -86,7 +85,6 @@ class OrderService(BaseHTTPRequestHandler):
                 # If the product is not found, set an error message
                 response_data = {"message": "error"}
             # Write the response data to the client
-            print(response_data)
             self._send_json_response(response_data)
 
     def get_status_api(self):
@@ -110,7 +108,6 @@ class OrderService(BaseHTTPRequestHandler):
             print("Reading order_logs from disk")
             reader = csv.reader(file)
             for row in reader:
-                print(row)
                 if row is not None and int(row[0]) > last_transaction_id:
                     response[row[0]] = { "name": row[1], "quantity": row[2]}
         with params.lock:
@@ -128,7 +125,7 @@ class OrderService(BaseHTTPRequestHandler):
         leader = json_data.get("leader")
         with params.lock:
             params.leader = leader
-        print(f"This is the order leader {leader}")
+        print(f"Order Leader Replica ID: {leader}")
         self._send_json_response({"message": "success"})
 
     def post_order_sync(self,order):
@@ -174,7 +171,6 @@ class OrderService(BaseHTTPRequestHandler):
        
         try: 
             catalog_post_resp = self.post_catalog(json_data)
-            print(catalog_post_resp)
             if catalog_post_resp["message"] == "success":
                 with params.lock:
                     # Generate a new transaction ID and update the last_transaction_id
@@ -184,13 +180,12 @@ class OrderService(BaseHTTPRequestHandler):
                     params.last_transaction_id = new_transaction_id
                     # Logging the new order
                     params.order_logs[str(new_transaction_id)] = { "name": stock_name, "quantity": quantity, "orderType": order_type}
-                    print(f"printing order_logs after insertion - {params.order_logs}")
+                    # print(f"printing order_logs after insertion - {params.order_logs}")
                     send_response = { "transaction_id": str(new_transaction_id),
                                                 "name": stock_name, "quantity": quantity, "orderType": order_type}
                 try:
                     self.post_order_sync(send_response)
                 except Exception as e:
-                    # Extremely defensive – should not fire now that post_order_sync() is protected
                     print(f"Unexpected sync error: {e}")
             else:
                 response = {"message": "error"}
@@ -232,7 +227,7 @@ class OrderService(BaseHTTPRequestHandler):
 
     # Finish method to clean up resources after request handling
     def finish(self):
-        print(f"Finishing Current Task -{threading.current_thread().name}")
+        # print(f"Finishing Current Task -{threading.current_thread().name}")
         super().finish()
 
 # Class to load and save order logs to/from disk
@@ -272,7 +267,7 @@ class OrderDiskLoader:
                         "orderType": order_type,
                         "quantity": quantity
                     }
-            print(f"Order logs loaded from disk: {params.order_logs}")
+            # print(f"Order logs loaded from disk: {params.order_logs}")
         except FileNotFoundError:
             # If file not found, initialize empty catalog
             params.order_logs = {}
@@ -334,7 +329,7 @@ def check_and_sync():
                     for key in response.keys():
                         params.order_logs[key] = response[key]
                     params.last_transaction_id = int(key)
-                print(f"Order_logs after syncing:{params.order_logs}")
+                # print(f"Order_logs after syncing:{params.order_logs}")
             else:
                 print("No sync required")
         except Exception as e:

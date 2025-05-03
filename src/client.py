@@ -26,26 +26,32 @@ def compare_order_data(conn):
 # Function to make requests to the server
 def make_request(conn):
     # List of stocks
+    # stocks = ["GameStart",
+    # "RottenFishCo",
+    # "MenhirCo",
+    # "BoarCo",
+    # "SkyForge",
+    # "QuantumLeap",
+    # "SolarisInc",
+    # "ApexDynamics",
+    # "VectorLabs",
+    # "FusionWorks",
+    # "GameStrt",
+    # "RottenFishCo2",
+    # "MenhirCorp",
+    # "BoarCompany",
+    # "SkyForgeX",
+    # "QLeap",
+    # "Solaris",
+    # "ApexDynamics1",
+    # "VectrLabs",
+    # "FusionWorkz"]
     stocks = ["GameStart",
     "RottenFishCo",
     "MenhirCo",
     "BoarCo",
-    "SkyForge",
-    "QuantumLeap",
-    "SolarisInc",
-    "ApexDynamics",
-    "VectorLabs",
-    "FusionWorks",
     "GameStrt",
-    "RottenFishCo2",
-    "MenhirCorp",
-    "BoarCompany",
-    "SkyForgeX",
-    "QLeap",
-    "Solaris",
-    "ApexDynamics1",
-    "VectrLabs",
-    "FusionWorkz"]
+    "BoarCompany"]
     ORDER_TYPE = ["sell", "buy"]
 
     # Loop to make multiple requests
@@ -53,6 +59,7 @@ def make_request(conn):
         # Randomly choosing a stock from the list
         index_var = random.randint(0, len(stocks) - 1)
         stock_string = stocks[index_var]
+        # print(stock_string)
         response = None
         try:
             # Making a GET request to retrieve stock information

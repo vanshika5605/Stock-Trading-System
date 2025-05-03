@@ -27,19 +27,19 @@ class CatalogService(BaseHTTPRequestHandler):
         # Initialize a rw lock for thread safety
         self.rw_lock = RWLock()
         # Print the current catalog data
-        print(f"Printing catalog_data:{catalog_data.data}")
+        # print(f"Printing catalog_data:{catalog_data.data}")
         super().__init__(*args, **kwargs)
 
     """Handles GET requests to retrieve stock details."""
     def do_GET(self):
-        print(f"Processing GET request in thread: {threading.current_thread().name}")
+        # print(f"Processing GET request in thread: {threading.current_thread().name}")
         stock_name = urlparse(self.path).path.split('/')[-1]
         print(f"[GET] Stock requested: {stock_name} (Thread: {threading.current_thread().name})")
 
         self.rw_lock.acquire_read_lock()
         try:
             stock_info = catalog_data.data.get(stock_name)
-            print(stock_info)
+            # print(stock_info)
             if stock_info:
                 response = {
                     "message": "success",
@@ -65,7 +65,7 @@ class CatalogService(BaseHTTPRequestHandler):
         quantity = payload.get("quantity")
         order_type = payload.get("type")
 
-        print(f"[POST] {order_type} {quantity} units of {stock_name} (Thread: {threading.current_thread().name})")
+        # print(f"[POST] {order_type} {quantity} units of {stock_name} (Thread: {threading.current_thread().name})")
 
         self.rw_lock.acquire_write_lock()
         try:
@@ -79,6 +79,7 @@ class CatalogService(BaseHTTPRequestHandler):
                 elif order_type == "sell":
                     stock_info["quantity"] += quantity
                     stock_info["tradingVolume"] += quantity
+                    clear_cache(stock_name)
                     message = "success"
                 else:
                     message = "insufficient stock" if order_type == "buy" else "invalid order type"
@@ -97,7 +98,7 @@ class CatalogService(BaseHTTPRequestHandler):
 
     """Clean up resources after request handling."""
     def finish(self):
-        print(f"Completing request in thread: {threading.current_thread().name}")
+        # print(f"Completing request in thread: {threading.current_thread().name}")
         super().finish()
 
 # Class to handle catalog data persistence
@@ -134,6 +135,7 @@ class CatalogDiskLoader:
 # Utility to clear cache
 def clear_cache(stock_name):
     try:
+        print(f"Clearing cache for {stock_name}")
         conn = http.client.HTTPConnection('localhost', 35000)
         payload = json.dumps({"name": stock_name})
         conn.request("POST", "/cache", payload, headers={"Content-type": "application/json"})

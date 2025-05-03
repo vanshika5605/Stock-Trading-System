@@ -16,11 +16,11 @@ Step 3: Then start the frontend
 
 With caching:
 ```
-python3 front_end.py --cache on
+python3 frontend.py --cache on
 ```
 Without caching:
 ```
-python3 front_end.py --cache off
+python3 frontend.py --cache off
 ```
 Step 4: And then the client using
 ```
