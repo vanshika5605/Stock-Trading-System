@@ -108,4 +108,14 @@ We can see that in the above requests, after placing orders - 39, 40 and 41. Whe
 
 ### Test 5: Deployment on AWS
 
+Client is sending out one request:
 
+![alt text](images/aws-client.png)
+
+Frontend, Order and catalog service outputs:
+
+![alt text](images/aws-frontend.png)
+![alt text](images/aws-order-1.png)
+![alt text](images/aws-order-2.png)
+![alt text](images/aws-order-3.png)
+![alt text](images/aws-catalog.png)

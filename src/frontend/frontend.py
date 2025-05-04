@@ -180,7 +180,7 @@ class StockRequestHandler(BaseHTTPRequestHandler):
         """
         length = int(self.headers.get('Content-Length'))
         data = json.loads(self.rfile.read(length).decode())
-        print(f"Removing stock {data["name"]} from cache")
+        print(f"Removing stock {data['name']} from cache")
         if USE_CACHE:
             LRUCache.remove(data["name"])
         self.respond_json({"message": "successfully removed stock from cache"})
