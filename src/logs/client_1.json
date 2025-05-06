@@ -1,0 +1,32 @@
+[
+  {
+    "client_id": 1,
+    "order_prob": 0.0,
+    "lookup_avg": 3.130016326904297,
+    "trade_avg": 0
+  },
+  {
+    "client_id": 1,
+    "order_prob": 0.2,
+    "lookup_avg": 2.0071029663085938,
+    "trade_avg": 24.002710978190105
+  },
+  {
+    "client_id": 1,
+    "order_prob": 0.4,
+    "lookup_avg": 2.2047996520996094,
+    "trade_avg": 22.390325864156086
+  },
+  {
+    "client_id": 1,
+    "order_prob": 0.6,
+    "lookup_avg": 2.0354175567626953,
+    "trade_avg": 23.976749844021267
+  },
+  {
+    "client_id": 1,
+    "order_prob": 0.8,
+    "lookup_avg": 1.6884613037109375,
+    "trade_avg": 23.71540069580078
+  }
+]

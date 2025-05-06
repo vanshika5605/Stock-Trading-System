@@ -1,9 +1,8 @@
 import http.client
-import random, time, json, argparse
+import random, time, json, argparse, os
 
 # Parameters for order probability and number of queries
-order_probability = 0.4
-num_queries = 1
+num_queries = 3
 all_orders = {}
 
 stocks = ["GameStart",
@@ -54,22 +53,25 @@ def compare_order_data(conn):
             print (f" Order_Number - {transaction_number} not found!")
 
 # Function to make requests to the server
-def make_request(conn):
-    # List of stocks
+def make_request(conn, order_probability):
+    lookup_latencies = []
+    trade_latencies = []
 
     # Loop to make multiple requests
     for _ in range(num_queries):
         # Randomly choosing a stock from the list
-        index_var = random.randint(0, len(stocks) - 1)
-        stock_string = stocks[index_var]
+        stock_string = random.choice(stocks)
         # print(stock_string)
         response = None
         try:
+            start = time.time()
             # Making a GET request to retrieve stock information
             conn.request("GET", f"/stocks/{stock_string}")
             response = conn.getresponse()
             response = response.read().decode()
             response = json.loads(response)
+            end = time.time()
+            lookup_latencies.append((end - start) * 1000)
         except Exception as e:
             print(f"Error while making GET Request: {e} - Retrying to estabilish connection ")
             conn.request("GET", f"/stocks/{stock_string}")
@@ -91,11 +93,14 @@ def make_request(conn):
                 # Making a POST request to place an order
                 try: 
                     print("Placing order")
+                    start = time.time()
                     conn.request("POST", "/order", json_data_str, headers={"Content-type": "application/json"})
                     response = conn.getresponse()
                     response = response.read().decode()
                     response = json.loads(response)
                     print(response)
+                    end = time.time()
+                    trade_latencies.append((end - start) * 1000)
                     if response.get("data") is not None:
                         all_orders[response.get("data").get("transaction_number")] = {"name" : stock_string,
                                       "quantity": quantity_required }
@@ -108,6 +113,7 @@ def make_request(conn):
                     print(response.read().decode())
 
     compare_order_data(conn)
+    return lookup_latencies, trade_latencies
 
 def benchmark(conn, request_type):
     print(f"Running {request_type} benchmark for 100 requests...")
@@ -148,14 +154,41 @@ def benchmark(conn, request_type):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--benchmark", choices=["LOOKUP", "TRADE"], help="Run benchmark for LOOKUP or TRADE requests")
+    parser.add_argument("--client_id", type=int, required=False)
+    parser.add_argument("--order_prob", type=float, required=False)  
     args = parser.parse_args()
-
+    order_probability = 0.4
     try:
-        conn = http.client.HTTPConnection('ec2-54-90-138-193.compute-1.amazonaws.com', 35000)
+        conn = http.client.HTTPConnection('localhost', 35000)
         if args.benchmark:
             benchmark(conn, args.benchmark)
+        elif args.client_id:
+            lookup_latencies, trade_latencies = make_request(conn, args.order_prob)
+
+            result = {
+                "client_id": args.client_id,
+                "order_prob": args.order_prob,
+                "lookup_avg": sum(lookup_latencies) / len(lookup_latencies) if lookup_latencies else 0,
+                "trade_avg": sum(trade_latencies) / len(trade_latencies) if trade_latencies else 0
+            }
+
+            os.makedirs("logs", exist_ok=True)
+
+            log_file = f"logs/client_{args.client_id}.json"
+
+            # Append result to existing or new list
+            if os.path.exists(log_file):
+                with open(log_file, "r") as f:
+                    data = json.load(f)
+            else:
+                data = []
+
+            data.append(result)
+
+            with open(log_file, "w") as f:
+                json.dump(data, f, indent=2)
         else:
-            make_request(conn)
+            make_request(conn, order_probability)
         conn.close()
     except Exception as e:
         print(f"Could not establish connection with front_end: {e}")
