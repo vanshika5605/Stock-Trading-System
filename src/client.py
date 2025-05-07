@@ -2,7 +2,7 @@ import http.client
 import random, time, json, argparse, os
 
 # Parameters for order probability and number of queries
-num_queries = 3
+num_queries = 20
 all_orders = {}
 
 stocks = ["GameStart",
